@@ -128,3 +128,7 @@ Known issues:
   game files and saves stay.
 
 Troubleshooting is in the [README](README.md#if-something-goes-sideways).
+
+## Support
+
+This port brings The Simpsons: Hit & Run to Apple Vision Pro. It's listed on the [AVP Ports Index](https://github.com/edgytoast/avp-ports-index), which tracks every port we can find and runs a safety check on each one. If this guide got you playing, you can [buy me a coffee](https://buymeacoffee.com/adminpz) to help keep it running.
