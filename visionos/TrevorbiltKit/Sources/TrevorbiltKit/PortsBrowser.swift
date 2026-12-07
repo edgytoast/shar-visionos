@@ -113,6 +113,9 @@ public final class PortsIndex {
 
     public static let feedURL = URL(string: "https://raw.githubusercontent.com/edgytoast/avp-ports-index/main/feed/v1/index.json")!
     public static let readmeURL = URL(string: "https://github.com/edgytoast/avp-ports-index#readme")!
+    /// Where the support strip and each game's coffee line go; held to the same https rule as every
+    /// other link that leaves the app.
+    public static let supportURL = PortsLabels.link("https://buymeacoffee.com/adminpz")!
 
     private static let unreadableNote = "This version can't read the current index. The listing pages still work in Safari."
     private static let olderListNote = "This version can't read the newest index, so this is the last list it could read."
@@ -352,6 +355,8 @@ public struct PortsBrowser: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 320)
         }
+        // Whatever the filter or search, so it's there however the list is narrowed.
+        SupportStrip(entries: visible, showsMedia: showsMedia)
         let shown = visible
             .filter { playsAs == "all" || ($0.experiences ?? []).contains(playsAs) }
             .filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search) }
@@ -408,6 +413,110 @@ public struct PortsBrowser: View {
         .overlay { shape.strokeBorder(Trevorbilt.sage.opacity(0.45), lineWidth: 1) }
         .accessibilityElement(children: .combine)
     }
+}
+
+/// The index's own ask, above the games: what it does for you, and a coffee to keep it running. Behind
+/// its right side, a faint grid of the listed ports' icons (only while pictures are shown).
+struct SupportStrip: View {
+    let entries: [PortEntry]
+    let showsMedia: Bool
+    @State private var icons: [[PortIconView.Layer]] = []
+
+    private static let iconSize: CGFloat = 38
+    private static let iconSpacing: CGFloat = 8
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        HStack(spacing: 16) {
+            ZStack {
+                Circle().fill(Trevorbilt.darkGreen)
+                Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1.5)
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(Trevorbilt.orange)
+            }
+            .frame(width: 56, height: 56)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                TrevorbiltSectionTitle("The AVP Ports Index", alignment: .leading)
+                Text("Every game below, found and checked for you")
+                    .font(.tbHeader(15, bold: true, relativeTo: .headline))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("If the index got a game onto your headset, you can buy me a coffee to help keep it running.")
+                    .font(.tbBody(12, relativeTo: .subheadline))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Link(destination: PortsIndex.supportURL) {
+                HStack(spacing: 6) {
+                    Image(systemName: "cup.and.saucer.fill").foregroundStyle(Trevorbilt.orange).accessibilityHidden(true)
+                    Text("Buy me a coffee")
+                }
+            }
+            .buttonStyle(TrevorbiltSecondaryButtonStyle())
+            // A solid-ish glass under the style's own fill, so it reads over the icons.
+            .background(.regularMaterial, in: .capsule)
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        }
+        .padding(18)
+        .padding(.leading, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack(alignment: .trailing) {
+                LinearGradient(stops: [.init(color: Trevorbilt.darkGreen.opacity(0.95), location: 0),
+                                       .init(color: Trevorbilt.darkGreen.opacity(0.85), location: 0.45),
+                                       .init(color: Trevorbilt.green.opacity(0.55), location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
+                if showsMedia && !icons.isEmpty {
+                    GeometryReader { geometry in
+                        iconGrid(width: geometry.size.width * 0.46)
+                            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .trailing)
+                    }
+                }
+            }
+        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+        .task(id: MediaRequestList(media: entries.map(\.media), shown: showsMedia)) {
+            guard showsMedia else {
+                icons = []
+                return
+            }
+            // Enough for three full rows across the widest strip; fewer ports just repeat.
+            var loaded: [[PortIconView.Layer]] = []
+            for icon in entries.compactMap({ $0.media?.icon }).prefix(24) {
+                if let layers = await PortImages.shared.icon(icon, pixels: 76) { loaded.append(layers) }
+                if Task.isCancelled { return }
+            }
+            withAnimation(.easeOut(duration: 0.25)) { icons = loaded }
+        }
+    }
+
+    /// Three rows of icons, as many across as fit, fading in from the left. Decorative.
+    private func iconGrid(width: CGFloat) -> some View {
+        let step = Self.iconSize + Self.iconSpacing
+        let columns = max(1, Int((width + Self.iconSpacing) / step))
+        return VStack(spacing: Self.iconSpacing) {
+            ForEach(0..<3, id: \.self) { row in
+                HStack(spacing: Self.iconSpacing) {
+                    ForEach(0..<columns, id: \.self) { column in
+                        PortIconView(layers: icons[(row * columns + column) % icons.count], size: Self.iconSize)
+                    }
+                }
+            }
+        }
+        .frame(width: width, alignment: .trailing)
+        .opacity(0.28)
+        .mask(LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing))
+        .accessibilityHidden(true)
+    }
+}
+
+/// What the strip loads its icons for: anew when the list or `shown` changes.
+struct MediaRequestList: Hashable {
+    let media: [PortMedia?]
+    let shown: Bool
 }
 
 /// What a card or page loads its pictures for: anew when either changes.
@@ -582,6 +691,7 @@ struct PortDetail: View {
                     secondaryLink("Source (reviewed commit)", entry.sourceUrl)
                 }
             }
+            coffee
             if let credits = entry.credits, !credits.isEmpty {
                 TrevorbiltCard {
                     VStack(alignment: .leading, spacing: 10) {
@@ -656,6 +766,34 @@ struct PortDetail: View {
                 Text("Images from the port's README").font(.tbBody(11, relativeTo: .caption)).foregroundStyle(.white.opacity(0.8))
             }
         }
+    }
+
+    /// The index's ask, on every game's page: a line, and a link to the same place as the strip.
+    private var coffee: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "cup.and.saucer.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(Trevorbilt.orange)
+                .accessibilityHidden(true)
+            Text("Found this through the AVP Ports Index? You can buy me a coffee to help keep it running.")
+                .font(.tbBody(12))
+                .foregroundStyle(.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Link(destination: PortsIndex.supportURL) {
+                Text("Buy me a coffee \u{203A}")
+                    .font(.tbBody(12, weight: .bold))
+                    .underline()
+                    .frame(minHeight: 44)
+                    .contentShape(.hoverEffect, .rect(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func fact(_ label: String, _ value: String) -> some View {
